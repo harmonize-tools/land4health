@@ -55,7 +55,8 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.3.3" id="land4health-033">land4health 0.3.3<a class="anchor" aria-label="anchor" href="#land4health-033"></a></h2>
-<ul><li>Add <code><a href="../reference/l4h_land_cover.html">l4h_land_cover()</a></code> to extract annual <a href="https://gee-community-catalog.org/tutorials/examples/glc_fcs30d_lulc" class="external-link">GLC-FCS30D</a> land-cover class areas (km2) for a region, with optional selection by class name or code.</li>
+<ul><li><p>Add <code><a href="../reference/l4h_land_cover.html">l4h_land_cover()</a></code> to extract annual <a href="https://gee-community-catalog.org/tutorials/examples/glc_fcs30d_lulc" class="external-link">GLC-FCS30D</a> land-cover class areas (km2) for a region, with optional selection by class name or code.</p></li>
+<li><p><code><a href="../reference/l4h_surface_temp.html">l4h_surface_temp()</a></code> gains <code>by = "year"</code> to extract calendar-year LST aggregates. Following climate-science practice for an intensive variable, each year is reduced server-side with <code>stat</code> (mean by default) over quality-masked daily images — never a sum — and date ranges that do not align with calendar years are extended to whole calendar years so the annual value averages a complete seasonal cycle (with an informational note unless <code>quiet = TRUE</code>). The <code>"day"</code> option remains the default, so existing code is unaffected.</p></li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.3.2" id="land4health-032">land4health 0.3.2<a class="anchor" aria-label="anchor" href="#land4health-032"></a></h2><p class="text-muted">CRAN release: 2026-11-10</p>
