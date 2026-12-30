@@ -34,16 +34,18 @@ or \code{"moderate"} to allow both high and acceptable quality (QA bits 0-1 equa
 Default is \code{"moderate"}.}
 
 \item{by}{Character. Temporal resolution of the output. One of \code{"day"} (default, one value
-per available daily image) or \code{"month"}. When \code{"month"}, cloud-masked daily images within
-each calendar month are combined server-side with the reducer selected in \code{stat} (mean,
-median, min or max) \emph{before} the spatial extraction, so masked (cloudy) pixels do not
-count as zeros or missing days — they are simply excluded from that month's reducer.}
+per available daily image), \code{"month"}, or \code{"year"}. When \code{"month"} or \code{"year"}, cloud-masked
+daily images within each calendar month or year are combined server-side with the reducer
+selected in \code{stat} (mean, median, min or max) \emph{before} the spatial extraction, so masked
+(cloudy) pixels do not count as zeros or missing days — they are simply excluded from
+that period's reducer.}
 
 \item{scale}{Numeric. Spatial resolution in meters. Default is \code{1000} (native resolution).}
 
 \item{stat}{Character. Summary statistic to apply. One of \code{"mean"}, \code{"median"}, \code{"min"}, \code{"max"}.
 Used as the spatial reducer passed to \code{ee_extract()} for every \code{by} value, and additionally
-as the temporal reducer across days within a month when \code{by = "month"}.}
+as the temporal reducer across days within a month or year when \code{by = "month"} or
+\code{by = "year"}.}
 
 \item{sf}{Logical. If \code{TRUE}, returns an \code{sf} object; if \code{FALSE}, returns a \code{tibble}. Default is \code{TRUE}.}
 
@@ -57,13 +59,14 @@ Default is \code{FALSE}.}
 }
 \value{
 A \code{sf} or \code{tibble} object with LST values (in degrees Celsius) extracted from MODIS MOD11A1,
-at daily or monthly resolution depending on \code{by}.
+at daily, monthly, or annual resolution depending on \code{by}. For \code{by = "year"}, \code{date} is
+January 1 of each calendar year.
 }
 \description{
 Extracts daytime or nighttime Land Surface Temperature (LST) for a user-defined region
 and time range using the MODIS MOD11A1.061 product. The function supports summarizing
-the temperature data over each date (or each month) using a selected statistic
-(e.g., mean or median).
+the temperature data over each date, each calendar month, or each calendar year
+using a selected statistic (e.g., mean or median).
 
 \if{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{
   \figure{lifecycle-experimental.png}{options: width="120"}
@@ -84,6 +87,22 @@ When \code{by = "month"}, for each calendar month in \verb{[from, to]} the funct
 }
 Because masking happens before reducing, a cloudy day never drags the monthly value down or up —
 it simply does not contribute a pixel to that month's calculation.
+
+When \code{by = "year"}, each calendar year overlapping \verb{[from, to]} is aggregated the same way:
+the daily collection is filtered to Jan 1 - Dec 31 of that year, quality-masked, and reduced
+to a single image with the reducer implied by \code{stat}. Following meteorological practice, a
+meaningful annual statistic must average a complete seasonal cycle, so requested ranges that
+do not align with calendar years are extended to whole years (e.g., \code{from = "2020-06-01"} and
+\code{to = "2021-06-30"} yield the years 2020 and 2021); an informational note is emitted unless
+\code{quiet = TRUE}.
+
+Land surface temperature is an \emph{intensive} variable: monthly and annual values are averages
+of the valid observations (\code{mean}, \code{median}, \code{min} or \code{max} — never a \code{sum}, which would apply
+to extensive quantities such as precipitation, see \code{l4h_chirps()}). Since MODIS LST is only
+retrieved under clear skies, each aggregate represents the average of the valid clear-sky
+observations of the period; cloudy days are excluded rather than filled with zeros or
+interpolated. Use \code{stat = "min"}/\code{"max"} for annual extremes and \code{stat = "mean"} (default)
+for the annual mean.
 
 LST values are originally stored as Kelvin multiplied by 0.02. This function automatically
 converts them to degrees Celsius using the formula: \verb{LST = (value x 0.02) - 273.15}.
@@ -126,6 +145,13 @@ lst_month <- l4h_surface_temp(
   region = region, band = "day", stat = "mean", by = "month")
 
 head(lst_month)
+
+# Annual (calendar-year mean of valid clear-sky observations)
+lst_year <- l4h_surface_temp(
+  from = "2018-01-01", to = "2021-12-31",
+  region = region, band = "day", stat = "mean", by = "year")
+
+head(lst_year)
 }
 }
 

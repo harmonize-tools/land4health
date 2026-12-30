@@ -39,6 +39,7 @@ tiny_poly <- sf::st_sf(
   obj$rightShift <- function(...) invisible(obj)
   obj$bitwiseAnd <- function(...) invisible(obj)
   obj$reduceRegions <- function(...) invisible(obj)
+  obj$reduce        <- function(...) invisible(obj)
   obj$mean       <- function(...) invisible(obj)
   obj$sum        <- function(...) invisible(obj)
   obj$expression <- function(...) invisible(obj)
@@ -85,6 +86,11 @@ tiny_poly <- sf::st_sf(
 
 .make_mock_reducer <- function() {
   r <- new.env(parent = emptyenv())
+  r$mean   <- function(...) .make_mock_ee_obj()
+  r$median <- function(...) .make_mock_ee_obj()
+  r$min    <- function(...) .make_mock_ee_obj()
+  r$max    <- function(...) .make_mock_ee_obj()
+  r$sum    <- function(...) .make_mock_ee_obj()
   r
 }
 

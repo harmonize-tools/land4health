@@ -2,6 +2,14 @@
 
 - Add `l4h_land_cover()` to extract annual [GLC-FCS30D](https://gee-community-catalog.org/tutorials/examples/glc_fcs30d_lulc) land-cover class areas
   (km2) for a region, with optional selection by class name or code.
+
+- `l4h_surface_temp()` gains `by = "year"` to extract calendar-year LST aggregates.
+  Following climate-science practice for an intensive variable, each year is reduced
+  server-side with `stat` (mean by default) over quality-masked daily images — never a
+  sum — and date ranges that do not align with calendar years are extended to whole
+  calendar years so the annual value averages a complete seasonal cycle (with an
+  informational note unless `quiet = TRUE`). The `"day"` option remains the default,
+  so existing code is unaffected.
   
 # land4health 0.3.2
 - `l4h_era5land()` gains `band = "rh"` (relative humidity, %) derived

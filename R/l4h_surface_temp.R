@@ -3,8 +3,8 @@
 #' @description
 #' Extracts daytime or nighttime Land Surface Temperature (LST) for a user-defined region
 #' and time range using the MODIS MOD11A1.061 product. The function supports summarizing
-#' the temperature data over each date (or each month) using a selected statistic
-#' (e.g., mean or median).
+#' the temperature data over each date, each calendar month, or each calendar year
+#' using a selected statistic (e.g., mean or median).
 #'
 #' \if{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{
 #'   \figure{lifecycle-experimental.png}{options: width="120"}
@@ -22,14 +22,16 @@
 #'   or `"moderate"` to allow both high and acceptable quality (QA bits 0-1 equal to `00` or `01`).
 #'   Default is `"moderate"`.
 #' @param by Character. Temporal resolution of the output. One of `"day"` (default, one value
-#'   per available daily image) or `"month"`. When `"month"`, cloud-masked daily images within
-#'   each calendar month are combined server-side with the reducer selected in `stat` (mean,
-#'   median, min or max) *before* the spatial extraction, so masked (cloudy) pixels do not
-#'   count as zeros or missing days — they are simply excluded from that month's reducer.
+#'   per available daily image), `"month"`, or `"year"`. When `"month"` or `"year"`, cloud-masked
+#'   daily images within each calendar month or year are combined server-side with the reducer
+#'   selected in `stat` (mean, median, min or max) *before* the spatial extraction, so masked
+#'   (cloudy) pixels do not count as zeros or missing days — they are simply excluded from
+#'   that period's reducer.
 #' @param scale Numeric. Spatial resolution in meters. Default is `1000` (native resolution).
 #' @param stat Character. Summary statistic to apply. One of `"mean"`, `"median"`, `"min"`, `"max"`.
 #'   Used as the spatial reducer passed to `ee_extract()` for every `by` value, and additionally
-#'   as the temporal reducer across days within a month when `by = "month"`.
+#'   as the temporal reducer across days within a month or year when `by = "month"` or
+#'   `by = "year"`.
 #' @param sf Logical. If `TRUE`, returns an `sf` object; if `FALSE`, returns a `tibble`. Default is `TRUE`.
 #' @param quiet Logical. If `TRUE`, suppresses progress bars and messages. Default is `FALSE`.
 #' @param force Logical. If `TRUE`, skips the representativity check
@@ -38,7 +40,8 @@
 #' @param ... Additional arguments passed to `rgee::ee_extract()`.
 #'
 #' @return A `sf` or `tibble` object with LST values (in degrees Celsius) extracted from MODIS MOD11A1,
-#'   at daily or monthly resolution depending on `by`.
+#'   at daily, monthly, or annual resolution depending on `by`. For `by = "year"`, `date` is
+#'   January 1 of each calendar year.
 #'
 #' @section Credits:
 #' \if{html}{\href{https://www.innovalab.info/}{\figure{innovalab.png}{options: width="120"}}}
@@ -60,6 +63,22 @@
 #' }
 #' Because masking happens before reducing, a cloudy day never drags the monthly value down or up —
 #' it simply does not contribute a pixel to that month's calculation.
+#'
+#' When `by = "year"`, each calendar year overlapping `[from, to]` is aggregated the same way:
+#' the daily collection is filtered to Jan 1 - Dec 31 of that year, quality-masked, and reduced
+#' to a single image with the reducer implied by `stat`. Following meteorological practice, a
+#' meaningful annual statistic must average a complete seasonal cycle, so requested ranges that
+#' do not align with calendar years are extended to whole years (e.g., `from = "2020-06-01"` and
+#' `to = "2021-06-30"` yield the years 2020 and 2021); an informational note is emitted unless
+#' `quiet = TRUE`.
+#'
+#' Land surface temperature is an *intensive* variable: monthly and annual values are averages
+#' of the valid observations (`mean`, `median`, `min` or `max` — never a `sum`, which would apply
+#' to extensive quantities such as precipitation, see `l4h_chirps()`). Since MODIS LST is only
+#' retrieved under clear skies, each aggregate represents the average of the valid clear-sky
+#' observations of the period; cloudy days are excluded rather than filled with zeros or
+#' interpolated. Use `stat = "min"`/`"max"` for annual extremes and `stat = "mean"` (default)
+#' for the annual mean.
 #'
 #' LST values are originally stored as Kelvin multiplied by 0.02. This function automatically
 #' converts them to degrees Celsius using the formula: `LST = (value x 0.02) - 273.15`.
@@ -92,6 +111,13 @@
 #'   region = region, band = "day", stat = "mean", by = "month")
 #'
 #' head(lst_month)
+#'
+#' # Annual (calendar-year mean of valid clear-sky observations)
+#' lst_year <- l4h_surface_temp(
+#'   from = "2018-01-01", to = "2021-12-31",
+#'   region = region, band = "day", stat = "mean", by = "year")
+#'
+#' head(lst_year)
 #' }
 #' }
 #'
@@ -150,8 +176,19 @@ l4h_surface_temp <- function(from, to, region, band = "day", level = "strict",
   }
 
   band <- match.arg(band, choices = c("day", "night"))
-  by   <- match.arg(by, choices = c("day", "month"))
+  by   <- match.arg(by, choices = c("day", "month", "year"))
   stat <- match.arg(stat, choices = c("mean", "median", "min", "max"))
+
+  # Meteorological criterion: an annual statistic must average a complete
+  # seasonal cycle, so partial date ranges snap to whole calendar years.
+  if (by == "year" && !quiet &&
+      (from_date != as.Date(sprintf("%d-01-01", from_year)) ||
+       to_date   != as.Date(sprintf("%d-12-31", to_year)))) {
+    cli::cli_inform(c(
+      "i" = "{.arg by} {.val year} averages complete calendar years (Jan 1 - Dec 31) so the annual value covers a full seasonal cycle.",
+      "i" = "Requested {.val {from}} to {.val {to}}: using calendar years {.val {from_year}} to {.val {to_year}}."
+    ))
+  }
 
   if (isFALSE(force)) {
     check_representativity(region = region, scale = 30)
@@ -180,6 +217,8 @@ l4h_surface_temp <- function(from, to, region, band = "day", level = "strict",
 
   } else {
 
+    # Temperature is an intensive variable: aggregate with the order
+    # statistics in `stat` (mean by default), never with a sum.
     temporal_reducer <- switch(stat,
       mean   = ee$Reducer$mean(),
       median = ee$Reducer$median(),
@@ -187,19 +226,43 @@ l4h_surface_temp <- function(from, to, region, band = "day", level = "strict",
       max    = ee$Reducer$max()
     )
 
-    months_seq <- seq(
-      as.Date(format(from_date, "%Y-%m-01")),
-      as.Date(format(to_date, "%Y-%m-01")),
-      by = "month"
-    )
+    if (by == "month") {
 
-    monthly_images <- lapply(months_seq, function(m) {
-      m_start <- l4h_to_eedate(m)
-      m_end   <- m_start$advance(1, "month")
-      idx     <- format(m, "%Y_%m")
+      periods <- seq(
+        as.Date(format(from_date, "%Y-%m-01")),
+        as.Date(format(to_date, "%Y-%m-01")),
+        by = "month"
+      )
+      unit       <- "month"
+      idx_fmt    <- "%Y_%m"
+      date_regex <- "^X(\\d{4}_\\d{2}).*"
+      to_date_col <- function(x) as.Date(paste0(gsub("_", "-", x), "-01"))
+      variable_label <- paste0("LST-", band, "-1km-monthly")
+
+    } else {
+
+      periods <- seq(
+        as.Date(sprintf("%d-01-01", from_year)),
+        as.Date(sprintf("%d-01-01", to_year)),
+        by = "year"
+      )
+      unit       <- "year"
+      idx_fmt    <- "%Y"
+      date_regex <- "^X(\\d{4}).*"
+      to_date_col <- function(x) as.Date(paste0(x, "-01-01"))
+      variable_label <- paste0("LST-", band, "-1km-yearly")
+
+    }
+
+    # Quality-mask every daily image first, then reduce server-side, so
+    # cloudy pixels never contribute to the period's statistic.
+    period_images <- lapply(periods, function(p) {
+      p_start <- l4h_to_eedate(p)
+      p_end   <- p_start$advance(1, unit)
+      idx     <- format(p, idx_fmt)
 
       ee$ImageCollection(.internal_data$lst$id)$
-        filterDate(m_start, m_end)$
+        filterDate(p_start, p_end)$
         map(rgee::ee_utils_pyfunc(function(img) {
           mask_quality(image = img, band = lst_band, qc_band = qc_band, level = level)
         }))$
@@ -208,11 +271,9 @@ l4h_surface_temp <- function(from, to, region, band = "day", level = "strict",
         set("system:index", idx)
     })
 
-    collection <- ee$ImageCollection$fromImages(monthly_images)$toBands()
-
-    date_regex <- "^X(\\d{4}_\\d{2}).*"
-    to_date_col <- function(x) as.Date(paste0(gsub("_", "-", x), "-01"))
-    variable_label <- paste0("LST-", band, "-1km-monthly")
+    # ee$ImageCollection(list) is equivalent to fromImages() and accepts a
+    # list of images (see the EE ImageCollection constructor).
+    collection <- ee$ImageCollection(period_images)$toBands()
 
   }
 
